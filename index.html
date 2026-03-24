@@ -1,0 +1,1798 @@
+<!DOCTYPE html>
+<html lang="zh-TW">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>台指期 × 電子期 Z-Score 分析</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Noto+Sans+TC:wght@300;400;500;700&family=Space+Mono:wght@400;700&display=swap');
+
+  :root {
+    --bg: #0a0c14;
+    --panel: #111420;
+    --border: #1e2340;
+    --tx-color: #00d4ff;
+    --te-color: #ff6b35;
+    --diff-pos: #4ade80;
+    --diff-neg: #f87171;
+    --text: #c8cfe8;
+    --text-dim: #5a6285;
+    --accent: #7c6cf8;
+    --zero-line: rgba(255,255,255,0.15);
+  }
+
+  * { margin: 0; padding: 0; box-sizing: border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Noto Sans TC', sans-serif;
+    min-height: 100vh;
+    padding: 20px;
+  }
+
+  /* Background grid */
+  body::before {
+    content: '';
+    position: fixed;
+    inset: 0;
+    background-image:
+      linear-gradient(rgba(124,108,248,0.03) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(124,108,248,0.03) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events: none;
+  }
+
+  .header {
+    text-align: center;
+    margin-bottom: 28px;
+    position: relative;
+  }
+
+  .header-badge {
+    display: inline-block;
+    font-family: 'Space Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 4px;
+    color: var(--accent);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+    border: 1px solid rgba(124,108,248,0.3);
+    padding: 4px 12px;
+    border-radius: 20px;
+  }
+
+  h1 {
+    font-size: clamp(20px, 4vw, 32px);
+    font-weight: 700;
+    background: linear-gradient(135deg, var(--tx-color), var(--te-color));
+    -webkit-background-clip: text;
+    -webkit-text-fill-color: transparent;
+    background-clip: text;
+    letter-spacing: 1px;
+  }
+
+  .subtitle {
+    font-size: 13px;
+    color: var(--text-dim);
+    margin-top: 6px;
+    font-weight: 300;
+    letter-spacing: 0.5px;
+  }
+
+  /* Controls */
+  .controls {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+    margin-bottom: 20px;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  .control-group {
+    display: flex;
+    gap: 8px;
+    align-items: center;
+    flex-wrap: wrap;
+  }
+
+  .control-label {
+    font-size: 11px;
+    color: var(--text-dim);
+    font-family: 'Space Mono', monospace;
+    letter-spacing: 1px;
+  }
+
+  .btn-group { display: flex; gap: 4px; }
+
+  .btn {
+    padding: 6px 14px;
+    font-size: 12px;
+    font-family: 'Space Mono', monospace;
+    border: 1px solid var(--border);
+    background: var(--panel);
+    color: var(--text-dim);
+    border-radius: 6px;
+    cursor: pointer;
+    transition: all 0.2s;
+    white-space: nowrap;
+  }
+
+  .btn:hover { border-color: var(--accent); color: var(--text); }
+  .btn.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  select {
+    padding: 6px 10px;
+    font-size: 12px;
+    background: var(--panel);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    cursor: pointer;
+    font-family: 'Noto Sans TC', sans-serif;
+  }
+
+  /* Stats row */
+  .stats-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(130px, 1fr));
+    gap: 10px;
+    margin-bottom: 20px;
+  }
+
+  .stat-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    position: relative;
+    overflow: hidden;
+  }
+
+  .stat-card::before {
+    content: '';
+    position: absolute;
+    top: 0; left: 0; right: 0;
+    height: 2px;
+  }
+  .stat-card.tx::before { background: var(--tx-color); }
+  .stat-card.te::before { background: var(--te-color); }
+  .stat-card.diff::before { background: var(--accent); }
+  .stat-card.latest::before { background: linear-gradient(90deg, var(--tx-color), var(--te-color)); }
+
+  .stat-label {
+    font-size: 10px;
+    color: var(--text-dim);
+    letter-spacing: 1px;
+    text-transform: uppercase;
+    font-family: 'Space Mono', monospace;
+    margin-bottom: 4px;
+  }
+
+  .stat-value {
+    font-size: 20px;
+    font-family: 'Space Mono', monospace;
+    font-weight: 700;
+  }
+
+  .stat-value.positive { color: var(--diff-pos); }
+  .stat-value.negative { color: var(--diff-neg); }
+  .stat-value.tx-c { color: var(--tx-color); }
+  .stat-value.te-c { color: var(--te-color); }
+
+  .stat-sub {
+    font-size: 10px;
+    color: var(--text-dim);
+    margin-top: 2px;
+  }
+
+  /* Chart containers */
+  .chart-wrapper {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+    margin-bottom: 12px;
+    position: relative;
+  }
+
+  .chart-title {
+    font-size: 11px;
+    color: var(--text-dim);
+    font-family: 'Space Mono', monospace;
+    letter-spacing: 2px;
+    text-transform: uppercase;
+    margin-bottom: 12px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+
+  .dot { width: 8px; height: 8px; border-radius: 50%; display: inline-block; }
+
+  .legend {
+    display: flex;
+    gap: 16px;
+    margin-left: auto;
+  }
+
+  .legend-item {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    color: var(--text-dim);
+    font-family: 'Space Mono', monospace;
+  }
+
+  canvas { display: block; }
+
+  /* Loading / error */
+  .status {
+    text-align: center;
+    padding: 60px 20px;
+    color: var(--text-dim);
+    font-family: 'Space Mono', monospace;
+    font-size: 13px;
+  }
+
+  .status .spinner {
+    width: 32px; height: 32px;
+    border: 2px solid var(--border);
+    border-top-color: var(--accent);
+    border-radius: 50%;
+    animation: spin 0.8s linear infinite;
+    margin: 0 auto 16px;
+  }
+
+  @keyframes spin { to { transform: rotate(360deg); } }
+
+  .error-msg {
+    color: var(--diff-neg);
+    font-size: 13px;
+    font-family: 'Space Mono', monospace;
+  }
+
+  .last-update {
+    text-align: right;
+    font-size: 10px;
+    color: var(--text-dim);
+    font-family: 'Space Mono', monospace;
+    margin-top: 8px;
+    letter-spacing: 1px;
+  }
+
+  /* Threshold lines indicator */
+  .threshold-info {
+    display: flex;
+    gap: 16px;
+    flex-wrap: wrap;
+    margin-top: 8px;
+    font-size: 10px;
+    color: var(--text-dim);
+    font-family: 'Space Mono', monospace;
+  }
+
+  .threshold-info span { display: flex; align-items: center; gap: 4px; }
+
+  @media (max-width: 600px) {
+    .controls { flex-direction: column; align-items: flex-start; }
+    .stats-row { grid-template-columns: repeat(2, 1fr); }
+  }
+
+  /* ===== BACKTEST PANEL ===== */
+  .tab-bar {
+    display: flex;
+    gap: 4px;
+    margin-bottom: 20px;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0;
+  }
+  .tab-btn {
+    padding: 8px 20px;
+    font-size: 12px;
+    font-family: 'Space Mono', monospace;
+    letter-spacing: 1px;
+    border: 1px solid transparent;
+    border-bottom: none;
+    background: transparent;
+    color: var(--text-dim);
+    cursor: pointer;
+    border-radius: 8px 8px 0 0;
+    transition: all 0.2s;
+    position: relative;
+    bottom: -1px;
+  }
+  .tab-btn:hover { color: var(--text); border-color: var(--border); }
+  .tab-btn.active {
+    background: var(--panel);
+    border-color: var(--border);
+    border-bottom-color: var(--panel);
+    color: var(--accent);
+  }
+  .tab-panel { display: none; }
+  .tab-panel.active { display: block; }
+
+  .bt-grid {
+    display: grid;
+    grid-template-columns: 280px 1fr;
+    gap: 16px;
+    align-items: start;
+  }
+  @media (max-width: 768px) { .bt-grid { grid-template-columns: 1fr; } }
+
+  .bt-settings {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 18px;
+  }
+  .bt-settings h3 {
+    font-size: 10px;
+    font-family: 'Space Mono', monospace;
+    letter-spacing: 2px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    margin-bottom: 16px;
+  }
+  .bt-field {
+    margin-bottom: 14px;
+  }
+  .bt-field label {
+    display: block;
+    font-size: 11px;
+    color: var(--text-dim);
+    font-family: 'Space Mono', monospace;
+    margin-bottom: 5px;
+    letter-spacing: 0.5px;
+  }
+  .bt-field input[type=range] {
+    width: 100%;
+    accent-color: var(--accent);
+    cursor: pointer;
+  }
+  .bt-field .range-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 8px;
+  }
+  .range-val {
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+    color: var(--accent);
+    min-width: 36px;
+    text-align: right;
+  }
+  .bt-field select {
+    width: 100%;
+    padding: 6px 8px;
+    font-size: 12px;
+    background: var(--bg);
+    border: 1px solid var(--border);
+    color: var(--text);
+    border-radius: 6px;
+    font-family: 'Noto Sans TC', sans-serif;
+  }
+  .bt-field .toggle-row {
+    display: flex;
+    gap: 6px;
+  }
+  .toggle-btn {
+    flex: 1;
+    padding: 5px;
+    font-size: 11px;
+    font-family: 'Space Mono', monospace;
+    border: 1px solid var(--border);
+    background: var(--bg);
+    color: var(--text-dim);
+    border-radius: 6px;
+    cursor: pointer;
+    text-align: center;
+    transition: all 0.2s;
+  }
+  .toggle-btn.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+  .run-btn {
+    width: 100%;
+    padding: 10px;
+    font-size: 13px;
+    font-family: 'Space Mono', monospace;
+    background: linear-gradient(135deg, var(--accent), #5b8af8);
+    border: none;
+    color: #fff;
+    border-radius: 8px;
+    cursor: pointer;
+    margin-top: 8px;
+    letter-spacing: 1px;
+    transition: opacity 0.2s;
+  }
+  .run-btn:hover { opacity: 0.85; }
+
+  .bt-results { display: flex; flex-direction: column; gap: 12px; }
+
+  .bt-kpi-row {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(110px, 1fr));
+    gap: 8px;
+  }
+  .kpi-card {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 10px 12px;
+    position: relative;
+    overflow: hidden;
+  }
+  .kpi-card::after {
+    content: '';
+    position: absolute;
+    bottom: 0; left: 0; right: 0;
+    height: 2px;
+    background: var(--accent);
+    opacity: 0.4;
+  }
+  .kpi-label { font-size: 9px; color: var(--text-dim); font-family: 'Space Mono', monospace; letter-spacing: 1px; text-transform: uppercase; margin-bottom: 3px; }
+  .kpi-val { font-size: 18px; font-family: 'Space Mono', monospace; font-weight: 700; }
+  .kpi-val.pos { color: var(--diff-pos); }
+  .kpi-val.neg { color: var(--diff-neg); }
+  .kpi-val.neu { color: var(--text); }
+  .kpi-sub { font-size: 9px; color: var(--text-dim); margin-top: 2px; }
+
+  .bt-chart-wrap {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    padding: 16px;
+  }
+  .bt-chart-title {
+    font-size: 10px;
+    font-family: 'Space Mono', monospace;
+    letter-spacing: 2px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    margin-bottom: 10px;
+  }
+
+  /* Trade table */
+  .trade-table-wrap {
+    background: var(--panel);
+    border: 1px solid var(--border);
+    border-radius: 12px;
+    overflow: hidden;
+  }
+  .trade-table-header {
+    padding: 12px 16px;
+    font-size: 10px;
+    font-family: 'Space Mono', monospace;
+    letter-spacing: 2px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    border-bottom: 1px solid var(--border);
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+  }
+  .trade-count { color: var(--accent); }
+  .trade-scroll { max-height: 280px; overflow-y: auto; }
+  .trade-scroll::-webkit-scrollbar { width: 4px; }
+  .trade-scroll::-webkit-scrollbar-track { background: transparent; }
+  .trade-scroll::-webkit-scrollbar-thumb { background: var(--border); border-radius: 2px; }
+  table { width: 100%; border-collapse: collapse; font-size: 11px; font-family: 'Space Mono', monospace; }
+  th { padding: 8px 10px; text-align: left; color: var(--text-dim); font-weight: 400; font-size: 10px; letter-spacing: 0.5px; position: sticky; top: 0; background: var(--panel); border-bottom: 1px solid var(--border); white-space: nowrap; }
+  td { padding: 7px 10px; border-bottom: 1px solid rgba(30,35,64,0.5); white-space: nowrap; }
+  tr:last-child td { border-bottom: none; }
+  tr:hover td { background: rgba(124,108,248,0.05); }
+  .td-pos { color: var(--diff-pos); }
+  .td-neg { color: var(--diff-neg); }
+  .td-dir { padding: 2px 7px; border-radius: 4px; font-size: 10px; }
+  .td-dir.long { background: rgba(74,222,128,0.15); color: var(--diff-pos); }
+  .td-dir.short { background: rgba(248,113,113,0.15); color: var(--diff-neg); }
+  .no-results {
+    text-align: center;
+    padding: 40px;
+    color: var(--text-dim);
+    font-family: 'Space Mono', monospace;
+    font-size: 12px;
+  }
+  .bt-section-label {
+    font-size: 10px;
+    font-family: 'Space Mono', monospace;
+    letter-spacing: 2px;
+    color: var(--text-dim);
+    text-transform: uppercase;
+    margin-bottom: 8px;
+    padding-left: 2px;
+  }
+  .divider { border: none; border-top: 1px solid var(--border); margin: 4px 0 12px; }
+
+</style>
+</head>
+<body>
+
+<div class="header">
+  <div class="header-badge">Taiwan Futures Analytics</div>
+  <h1>台指期 × 電子期　Z-Score 分析</h1>
+  <p class="subtitle">Z-Score Spread Visualization · Rolling Window Analysis</p>
+</div>
+
+<div class="tab-bar">
+  <button class="tab-btn active" onclick="switchTab('tab-chart')">📈 Z-Score 圖表</button>
+  <button class="tab-btn" onclick="switchTab('tab-backtest')">🔬 回測引擎</button>
+</div>
+
+<div id="tab-chart" class="tab-panel active">
+  <div id="app">
+    <div class="status">
+      <div class="spinner"></div>
+      載入資料中...
+    </div>
+  </div>
+</div>
+
+<div id="tab-backtest" class="tab-panel">
+  <div class="bt-grid">
+    <!-- Settings panel -->
+    <div class="bt-settings">
+      <h3>⚙ 回測參數設定</h3>
+
+      <!-- Strategy selector -->
+      <div class="bt-field">
+        <label>策略選擇</label>
+        <div class="toggle-row">
+          <div class="toggle-btn on" id="strat-btn-spread" onclick="setStrategy('spread')">差值突破</div>
+          <div class="toggle-btn"   id="strat-btn-perf"   onclick="setStrategy('perf')">月績效策略</div>
+          <div class="toggle-btn"   id="strat-btn-combo"  onclick="setStrategy('combo')">雙條件AND</div>
+        </div>
+      </div>
+
+      <!-- Strategy description: spread -->
+      <div id="strat-desc-spread" style="font-size:10px;line-height:1.7;margin-bottom:14px;padding:10px 12px;background:rgba(124,108,248,0.07);border-radius:8px;border-left:2px solid var(--accent)">
+        <div style="color:var(--text);font-weight:700;margin-bottom:4px;letter-spacing:0.5px">差值突破策略（均值回歸）</div>
+        <div style="color:var(--text-dim)">
+          差值Z &gt; +n　→　<span style="color:#00d4ff">多 電子期×1</span> ＋ <span style="color:#f87171">空 台指期×1</span><br>
+          差值Z &lt; −n　→　<span style="color:#4ade80">多 台指期×1</span> ＋ <span style="color:#f87171">空 電子期×1</span><br>
+          <span style="color:rgba(255,255,255,0.3)">預期差值回歸均值　台指1點=200元　電子1點=4000元</span>
+        </div>
+      </div>
+
+      <!-- Strategy description: perf -->
+      <div id="strat-desc-perf" style="display:none;font-size:10px;line-height:1.7;margin-bottom:14px;padding:10px 12px;background:rgba(0,255,135,0.05);border-radius:8px;border-left:2px solid #00ff87">
+        <div style="color:var(--text);font-weight:700;margin-bottom:4px;letter-spacing:0.5px">月績效策略（滾動N日報酬差）</div>
+        <div style="color:var(--text-dim)">
+          <span style="color:#00ff87">【進場】</span>台積電滾動績效 &gt; 台指期滾動績效<br>
+          　Perf_TSMC(t, t−N) &gt; Perf_TX(t, t−N)<br>
+          　→　<span style="color:#00d4ff">多 電子期×口數</span> ＋ <span style="color:#f87171">放空 小台×口數</span><br>
+          <span style="color:#ff3366">【出場】</span>台積電滾動績效 ≤ 台指期滾動績效<br>
+          　→ 當日收盤平倉<br>
+          <span style="color:rgba(255,255,255,0.3)">電子期乘數×4,000　小台乘數×50　損益單位：萬元</span>
+        </div>
+      </div>
+
+      <!-- Strategy description: combo -->
+      <div id="strat-desc-combo" style="display:none;font-size:10px;line-height:1.7;margin-bottom:14px;padding:10px 12px;background:rgba(255,107,53,0.07);border-radius:8px;border-left:2px solid #ff6b35">
+        <div style="color:var(--text);font-weight:700;margin-bottom:4px;letter-spacing:0.5px">雙條件 AND 策略（差值突破 ＋ 月績效策略）</div>
+        <div style="color:var(--text-dim)">
+          <span style="color:#ff6b35">【做多電子空台指】</span>需同時符合：<br>
+          　① 差值Z &lt; −閾值（TX_z 相對偏低）<br>
+          　② Perf_TSMC &gt; Perf_TX（台積電月績效較強）<br>
+          <span style="color:#ff6b35">【做多台指空電子】</span>需同時符合：<br>
+          　① 差值Z &gt; +閾值（TX_z 相對偏高）<br>
+          　② Perf_TX &gt; Perf_TSMC（台指期月績效較強）<br>
+          <span style="color:rgba(255,255,255,0.3)">兩條件同時成立才進場　回望天數同月績效策略設定</span>
+        </div>
+      </div>
+
+      <div class="bt-section-label">⏱ 滾動視窗</div>
+      <div class="bt-field" id="field-window-zscore">
+        <div class="toggle-row" id="bt-win-btns">
+          <div class="toggle-btn on"  id="bt-win-10" onclick="setBtWindow(10)">10</div>
+          <div class="toggle-btn"     id="bt-win-20" onclick="setBtWindow(20)">20</div>
+          <div class="toggle-btn"     id="bt-win-30" onclick="setBtWindow(30)">30</div>
+          <div class="toggle-btn"     id="bt-win-60" onclick="setBtWindow(60)">60</div>
+        </div>
+        <div style="font-size:10px;color:var(--text-dim);margin-top:5px">Z-Score 計算滾動視窗（天）</div>
+      </div>
+
+      <!-- Perf strategy params -->
+      <div id="field-perf-params" style="display:none">
+        <div class="bt-field">
+          <label>回望天數 N <span class="range-val" id="val-lookback">21</span> 天</label>
+          <div class="range-row">
+            <span style="font-size:10px;color:var(--text-dim)">5</span>
+            <input type="range" id="sl-lookback" min="5" max="60" step="1" value="21"
+              oninput="document.getElementById('val-lookback').textContent=this.value">
+            <span style="font-size:10px;color:var(--text-dim)">60</span>
+          </div>
+          <div style="font-size:10px;color:var(--text-dim);margin-top:4px">Perf(t, t−N) = 當日收盤 / N日前收盤 − 1</div>
+        </div>
+        <div class="bt-field">
+          <label>電子期口數 <span class="range-val" id="val-elots">1</span> 口</label>
+          <div class="range-row">
+            <span style="font-size:10px;color:var(--text-dim)">1</span>
+            <input type="range" id="sl-elots" min="1" max="10" step="1" value="1"
+              oninput="document.getElementById('val-elots').textContent=this.value">
+            <span style="font-size:10px;color:var(--text-dim)">10</span>
+          </div>
+        </div>
+        <div class="bt-field">
+          <label>小台口數 <span class="range-val" id="val-txlots">1</span> 口</label>
+          <div class="range-row">
+            <span style="font-size:10px;color:var(--text-dim)">1</span>
+            <input type="range" id="sl-txlots" min="1" max="10" step="1" value="1"
+              oninput="document.getElementById('val-txlots').textContent=this.value">
+            <span style="font-size:10px;color:var(--text-dim)">10</span>
+          </div>
+          <div style="font-size:10px;color:var(--text-dim);margin-top:4px">電子期×4,000　小台×50　損益單位：萬元</div>
+        </div>
+      </div>
+
+      <hr class="divider">
+      <div class="bt-section-label">📥 進場條件</div>
+
+      <!-- Spread strategy: entry threshold -->
+      <div class="bt-field" id="field-entry-thresh">
+        <label>進場閾值　|差值 Z| ≥ <span class="range-val" id="val-entry">1.5</span>σ</label>
+        <div class="range-row">
+          <span style="font-size:10px;color:var(--text-dim)">−3.0</span>
+          <input type="range" id="sl-entry" min="-3.0" max="3.0" step="0.1" value="1.5"
+            oninput="document.getElementById('val-entry').textContent=parseFloat(this.value).toFixed(1)">
+          <span style="font-size:10px;color:var(--text-dim)">+3.0</span>
+        </div>
+      </div>
+
+      <!-- Zscore strategy: entry threshold (TE_Z - TX_Z absolute gap) -->
+      <div class="bt-field" id="field-entry-zthresh" style="display:none">
+        <label>電子Z 超過台指Z 達 <span class="range-val" id="val-zthresh">0.0</span>σ 才進場</label>
+        <div class="range-row">
+          <span style="font-size:10px;color:var(--text-dim)">0.0</span>
+          <input type="range" id="sl-zthresh" min="0.0" max="3.0" step="0.1" value="0.0"
+            oninput="document.getElementById('val-zthresh').textContent=parseFloat(this.value).toFixed(1)">
+          <span style="font-size:10px;color:var(--text-dim)">3.0</span>
+        </div>
+        <div style="font-size:10px;color:var(--text-dim);margin-top:4px">0 = 只要電子Z ≠ 台指Z 就進場</div>
+      </div>
+
+      <div class="bt-field">
+        <label>進場方向</label>
+        <select id="sel-dir">
+          <option value="both">雙向</option>
+          <option value="short" id="dir-short-opt">只做空差值（多TE空TX）</option>
+          <option value="long"  id="dir-long-opt">只做多差值（多TX空TE）</option>
+        </select>
+      </div>
+
+      <hr class="divider">
+      <div class="bt-section-label">📤 出場條件</div>
+
+      <div class="bt-field">
+        <label>出場閾值　差值 Z 回歸至 <span class="range-val" id="val-exit">0.0</span>σ</label>
+        <div class="range-row">
+          <span style="font-size:10px;color:var(--text-dim)">−3.0</span>
+          <input type="range" id="sl-exit" min="-3.0" max="3.0" step="0.1" value="0.0"
+            oninput="document.getElementById('val-exit').textContent=parseFloat(this.value).toFixed(1)">
+          <span style="font-size:10px;color:var(--text-dim)">+3.0</span>
+        </div>
+        <div style="font-size:10px;color:var(--text-dim);margin-top:4px">0 = 穿越零軸時平倉</div>
+      </div>
+
+      <div class="bt-field">
+        <label>止損　損失達 <span class="range-val" id="val-sl">0</span> 元（0=停用）</label>
+        <div class="range-row">
+          <span style="font-size:10px;color:var(--text-dim)">0</span>
+          <input type="range" id="sl-stoploss" min="0" max="200000" step="5000" value="0"
+            oninput="document.getElementById('val-sl').textContent=fmtMoney(this.value)">
+          <span style="font-size:10px;color:var(--text-dim)">20萬</span>
+        </div>
+      </div>
+
+      <div class="bt-field">
+        <label>止盈　獲利達 <span class="range-val" id="val-tp">0</span> 元（0=停用）</label>
+        <div class="range-row">
+          <span style="font-size:10px;color:var(--text-dim)">0</span>
+          <input type="range" id="sl-takeprofit" min="0" max="500000" step="10000" value="0"
+            oninput="document.getElementById('val-tp').textContent=fmtMoney(this.value)">
+          <span style="font-size:10px;color:var(--text-dim)">50萬</span>
+        </div>
+      </div>
+
+      <div class="bt-field">
+        <label>最大持倉 <span class="range-val" id="val-hold">30</span> 天（0=無限制）</label>
+        <div class="range-row">
+          <span style="font-size:10px;color:var(--text-dim)">0</span>
+          <input type="range" id="sl-hold" min="0" max="120" step="1" value="30"
+            oninput="document.getElementById('val-hold').textContent=this.value">
+          <span style="font-size:10px;color:var(--text-dim)">120</span>
+        </div>
+      </div>
+
+      <hr class="divider">
+      <div class="bt-section-label">💰 成本</div>
+
+      <div class="bt-field">
+        <label>手續費 <span class="range-val" id="val-comm">100</span> 元/口（來回×2口×2腳）</label>
+        <div class="range-row">
+          <span style="font-size:10px;color:var(--text-dim)">0</span>
+          <input type="range" id="sl-comm" min="0" max="1000" step="50" value="100"
+            oninput="document.getElementById('val-comm').textContent=this.value">
+          <span style="font-size:10px;color:var(--text-dim)">1000</span>
+        </div>
+      </div>
+
+      <button class="run-btn" onclick="runBacktest()">▶ 執行回測</button>
+
+      <div style="margin-top:10px;font-size:10px;color:var(--text-dim);line-height:1.6">
+        出場原因：<span style="color:var(--text)">SIG</span>=信號　<span style="color:var(--text)">SL</span>=止損<br>
+        <span style="color:var(--text)">TP</span>=止盈　<span style="color:var(--text)">TIME</span>=到期　<span style="color:var(--text)">END</span>=資料結束
+      </div>
+    </div>
+    <!-- Results panel -->
+    <div class="bt-results" id="bt-results">
+      <div class="no-results">← 設定參數後點擊「執行回測」</div>
+    </div>
+  </div>
+</div>
+
+<script>
+const API_URL = 'https://script.google.com/macros/s/AKfycbw1m8eOgereXIO8CXzDKWV39MthioeaDKwURhCCLnGRbkj-KWZZUrHYyf4P9eqNQ24k/exec';
+
+let allData = [];
+let charts = {};
+let windowSize = 20;
+let displayCount = 60;
+
+// ---- Fetch ----
+async function fetchData() {
+  try {
+    const res = await fetch(API_URL);
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+    const json = await res.json();
+    return json;
+  } catch (e) {
+    throw new Error('無法連線至 Google Sheet API：' + e.message);
+  }
+}
+
+// ---- Parse ----
+// Robustly handles:
+//   [date, TX, TE, ...]  with or without header row
+//   Array of objects with named keys
+//   Wrapper { data: [...] }
+function parseData(raw) {
+  let rows = [];
+
+  if (!Array.isArray(raw) && typeof raw === 'object') {
+    const dk = Object.keys(raw).find(k => Array.isArray(raw[k]));
+    if (dk) return parseData(raw[dk]);
+    throw new Error('無法識別資料格式');
+  }
+  if (!Array.isArray(raw) || raw.length === 0) throw new Error('資料為空');
+
+  // Case A: array of plain objects
+  if (typeof raw[0] === 'object' && !Array.isArray(raw[0])) {
+    const keys = Object.keys(raw[0]);
+    const find = (pats) => keys.find(k => pats.some(p => k.toLowerCase().includes(p)));
+    const dateKey = find(['date','日期','time','時間']);
+    let txK = find(['tx','台指','taiex','twse']);
+    let teK = find(['te','電子','electronic','tech']);
+    if (!txK || !teK) {
+      // Positional: pick two numeric cols sorted by avg value desc (TX > TE)
+      const numK = keys.filter(k => !isNaN(parseFloat(raw[0][k])));
+      numK.sort((a,b) => parseFloat(raw[0][b]) - parseFloat(raw[0][a]));
+      if (numK.length < 2) throw new Error('找不到兩個數值欄位，欄位: ' + keys.join(', '));
+      txK = numK[0]; teK = numK[1];
+    }
+    rows = raw.map((r,i) => ({
+      date: dateKey ? r[dateKey] : 'T+'+i,
+      tx: parseFloat(r[txK]),
+      te: parseFloat(r[teK]),
+    })).filter(r => !isNaN(r.tx) && !isNaN(r.te));
+
+  // Case B: array of arrays
+  } else if (Array.isArray(raw[0])) {
+    const first = raw[0];
+    const hasHeader = first.some(h => typeof h === 'string' && isNaN(parseFloat(String(h).trim())) && String(h).trim() !== '');
+
+    let dateIdx, txIdx, teIdx, dataStart;
+
+    if (hasHeader) {
+      const hdr = first.map(h => String(h).toLowerCase());
+      dateIdx  = hdr.findIndex(h => /date|日期|time|時間/.test(h));
+      txIdx    = hdr.findIndex(h => /^tx$|台指|taiex/.test(h));
+      teIdx    = hdr.findIndex(h => /^te$|電子|electronic/.test(h));
+      dataStart = 1;
+      if (txIdx === -1 || teIdx === -1) throw new Error('找不到TX/TE欄位，表頭: ' + first.join(', '));
+    } else {
+      // No header: col0=date; use column averages to identify TX (largest) and TE (2nd largest)
+      dataStart = 0;
+      dateIdx = 0;
+      const colCount = first.length;
+      const avgs = [];
+      for (let ci = 1; ci < colCount; ci++) {
+        const vals = raw.slice(0, Math.min(raw.length, 30))
+                        .map(r => parseFloat(r[ci])).filter(v => !isNaN(v));
+        if (vals.length) avgs.push({ ci, avg: vals.reduce((a,b)=>a+b,0)/vals.length });
+      }
+      avgs.sort((a,b) => b.avg - a.avg);
+      if (avgs.length < 2) throw new Error('數值欄位不足，第一行: ' + first.join(', '));
+      txIdx = avgs[0].ci;  // largest avg = TX (台指期 ~14000-24000)
+      teIdx = avgs[1].ci;  // second = TE (電子期 ~400-900)
+    }
+
+    for (let i = dataStart; i < raw.length; i++) {
+      const r = raw[i];
+      const tx = parseFloat(r[txIdx]);
+      const te = parseFloat(r[teIdx]);
+      if (!isNaN(tx) && !isNaN(te)) {
+        const tsmc4 = r.length > 3 ? parseFloat(r[3]) : NaN;
+        rows.push({ date: r[dateIdx] ?? 'T+'+i, tx, te, tsmc: isNaN(tsmc4) ? null : tsmc4 });
+      }
+    }
+  }
+
+  if (rows.length === 0) throw new Error('解析後無有效資料');
+  return rows;
+}
+
+// ---- Z-Score ----
+function calcZScore(arr, window) {
+  return arr.map((val, i) => {
+    const start = Math.max(0, i - window + 1);
+    const slice = arr.slice(start, i + 1);
+    const mean = slice.reduce((a, b) => a + b, 0) / slice.length;
+    const std = Math.sqrt(slice.reduce((a, b) => a + (b - mean) ** 2, 0) / slice.length);
+    return std === 0 ? 0 : (val - mean) / std;
+  });
+}
+
+function processData(rows, window, count) {
+  const subset = count > 0 ? rows.slice(-count) : rows;
+  const txPrices = subset.map(r => r.tx);
+  const tePrices = subset.map(r => r.te);
+  const txZ = calcZScore(txPrices, window);
+  const teZ = calcZScore(tePrices, window);
+  const diff = txZ.map((z, i) => z - teZ[i]);
+  return { subset, txZ, teZ, diff };
+}
+
+// ---- Stats ----
+function getStats(txZ, teZ, diff) {
+  const last = arr => arr[arr.length - 1];
+  const mean = arr => arr.reduce((a,b)=>a+b,0)/arr.length;
+  const maxAbs = arr => Math.max(...arr.map(Math.abs));
+
+  return {
+    txLast: last(txZ).toFixed(3),
+    teLast: last(teZ).toFixed(3),
+    diffLast: last(diff).toFixed(3),
+    diffMean: mean(diff).toFixed(3),
+    diffMax: maxAbs(diff).toFixed(3),
+  };
+}
+
+// ---- Chart helpers ----
+const baseChartOpts = (yLabel) => ({
+  responsive: true,
+  maintainAspectRatio: false,
+  interaction: { mode: 'index', intersect: false },
+  plugins: {
+    legend: { display: false },
+    tooltip: {
+      backgroundColor: 'rgba(10,12,20,0.95)',
+      borderColor: '#1e2340',
+      borderWidth: 1,
+      titleColor: '#c8cfe8',
+      bodyColor: '#7c8ab0',
+      padding: 10,
+      titleFont: { family: 'Space Mono', size: 11 },
+      bodyFont: { family: 'Space Mono', size: 11 },
+    }
+  },
+  scales: {
+    x: {
+      ticks: { color: '#5a6285', font: { family: 'Space Mono', size: 9 }, maxTicksLimit: 10, maxRotation: 0 },
+      grid: { color: 'rgba(255,255,255,0.04)' },
+    },
+    y: {
+      title: { display: true, text: yLabel, color: '#5a6285', font: { family: 'Space Mono', size: 9 } },
+      ticks: { color: '#5a6285', font: { family: 'Space Mono', size: 9 } },
+      grid: { color: 'rgba(255,255,255,0.06)' },
+    }
+  },
+  animation: { duration: 400 },
+});
+
+function zeroLinePlugin(id) {
+  return {
+    id,
+    afterDraw(chart) {
+      const { ctx, chartArea: { left, right }, scales: { y } } = chart;
+      const yPos = y.getPixelForValue(0);
+      ctx.save();
+      ctx.strokeStyle = 'rgba(255,255,255,0.2)';
+      ctx.lineWidth = 1;
+      ctx.setLineDash([4, 4]);
+      ctx.beginPath();
+      ctx.moveTo(left, yPos);
+      ctx.lineTo(right, yPos);
+      ctx.stroke();
+      // ±2 lines
+      [-2, 2, -1, 1].forEach(v => {
+        const yv = y.getPixelForValue(v);
+        ctx.strokeStyle = Math.abs(v) === 2 ? 'rgba(248,113,113,0.25)' : 'rgba(255,255,255,0.08)';
+        ctx.beginPath();
+        ctx.moveTo(left, yv);
+        ctx.lineTo(right, yv);
+        ctx.stroke();
+      });
+      ctx.setLineDash([]);
+      ctx.restore();
+    }
+  };
+}
+
+// ---- Render ----
+function render(rows) {
+  const { subset, txZ, teZ, diff } = processData(rows, windowSize, displayCount);
+  const stats = getStats(txZ, teZ, diff);
+  const labels = subset.map(r => String(r.date));
+
+  const statClass = v => parseFloat(v) >= 0 ? 'positive' : 'negative';
+
+  document.getElementById('app').innerHTML = `
+    <div class="controls">
+      <div class="control-group">
+        <span class="control-label">滾動視窗</span>
+        <div class="btn-group" id="winBtns">
+          ${[10,20,30,60].map(n => `<button class="btn${n===windowSize?' active':''}" onclick="setWindow(${n})">${n}</button>`).join('')}
+        </div>
+      </div>
+      <div class="control-group">
+        <span class="control-label">顯示筆數</span>
+        <div class="btn-group" id="cntBtns">
+          ${[30,60,120,0].map(n => `<button class="btn${n===displayCount?' active':''}" onclick="setCount(${n})">${n===0?'全部':n}</button>`).join('')}
+        </div>
+      </div>
+      <div class="control-group">
+        <button class="btn" onclick="loadAndRender()">↻ 重新載入</button>
+      </div>
+    </div>
+
+    <div class="stats-row">
+      <div class="stat-card tx">
+        <div class="stat-label">台指期 Z</div>
+        <div class="stat-value ${statClass(stats.txLast)} tx-c">${stats.txLast}</div>
+        <div class="stat-sub">最新值</div>
+      </div>
+      <div class="stat-card te">
+        <div class="stat-label">電子期 Z</div>
+        <div class="stat-value ${statClass(stats.teLast)} te-c">${stats.teLast}</div>
+        <div class="stat-sub">最新值</div>
+      </div>
+      <div class="stat-card diff">
+        <div class="stat-label">差值 (TX−TE)</div>
+        <div class="stat-value ${statClass(stats.diffLast)}">${stats.diffLast}</div>
+        <div class="stat-sub">最新</div>
+      </div>
+      <div class="stat-card latest">
+        <div class="stat-label">差值均值</div>
+        <div class="stat-value ${statClass(stats.diffMean)}">${stats.diffMean}</div>
+        <div class="stat-sub">最大絕對值 ${stats.diffMax}</div>
+      </div>
+    </div>
+
+    <div class="chart-wrapper">
+      <div class="chart-title">
+        <div class="legend">
+          <div class="legend-item"><div class="dot" style="background:var(--tx-color)"></div>台指期 (TX)</div>
+          <div class="legend-item"><div class="dot" style="background:var(--te-color)"></div>電子期 (TE)</div>
+        </div>
+        Z-SCORE 走勢
+      </div>
+      <div style="height:280px;position:relative">
+        <canvas id="zChart"></canvas>
+      </div>
+      <div class="threshold-info">
+        <span><span style="color:rgba(248,113,113,0.7)">─ ─</span> ±2σ 警戒線</span>
+        <span><span style="color:rgba(255,255,255,0.3)">─ ─</span> ±1σ / 零軸</span>
+      </div>
+    </div>
+
+    <div class="chart-wrapper">
+      <div class="chart-title">
+        <div class="legend">
+          <div class="legend-item"><div class="dot" style="background:var(--tx-color)"></div>台指期 (TX)</div>
+          </div>
+        原始價格走勢
+      </div>
+      <div style="height:200px;position:relative">
+        <canvas id="priceChart"></canvas>
+      </div>
+    </div>
+
+    <div class="chart-wrapper">
+      <div class="chart-title">
+        <div class="legend">
+          <div class="legend-item"><div class="dot" style="background:var(--accent)"></div>TX − TE</div>
+        </div>
+        Z-SCORE 差值 (TX − TE)
+      </div>
+      <div style="height:180px;position:relative">
+        <canvas id="diffChart"></canvas>
+      </div>
+    </div>
+
+    <div class="last-update">資料筆數：${rows.length} 筆　｜　視窗：${windowSize}　｜　顯示：${subset.length} 筆</div>
+  `;
+
+  // Z chart
+  if (charts.z) charts.z.destroy();
+  charts.z = new Chart(document.getElementById('zChart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: '台指期 Z',
+          data: txZ,
+          borderColor: '#00d4ff',
+          backgroundColor: 'rgba(0,212,255,0.06)',
+          borderWidth: 1.5,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          tension: 0.3,
+          fill: false,
+        },
+        
+      ]
+    },
+    options: baseChartOpts('Z-Score'),
+    plugins: [zeroLinePlugin('zeroZ')],
+  });
+
+  // Price chart (TX & TE raw prices, dual Y-axis)
+  if (charts.price) charts.price.destroy();
+  charts.price = new Chart(document.getElementById('priceChart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: '台指期 (TX)',
+          data: subset.map(r => r.tx),
+          borderColor: '#00d4ff',
+          backgroundColor: 'rgba(0,212,255,0.04)',
+          borderWidth: 1.5,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          tension: 0.3,
+          fill: false,
+          yAxisID: 'yTx',
+        },
+        
+      ]
+    },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: false },
+        tooltip: {
+          backgroundColor: 'rgba(10,12,20,0.95)',
+          borderColor: '#1e2340',
+          borderWidth: 1,
+          titleColor: '#c8cfe8',
+          bodyColor: '#7c8ab0',
+          padding: 10,
+          titleFont: { family: 'Space Mono', size: 11 },
+          bodyFont: { family: 'Space Mono', size: 11 },
+          callbacks: {
+            label: ctx => {
+              const val = ctx.raw;
+              const name = ctx.dataset.label;
+              return ` ${name}: ${val.toLocaleString()}`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: {
+          ticks: { color: '#5a6285', font: { family: 'Space Mono', size: 9 }, maxTicksLimit: 10, maxRotation: 0 },
+          grid: { color: 'rgba(255,255,255,0.04)' },
+        },
+        yTx: {
+          position: 'left',
+          title: { display: true, text: 'TX', color: '#00d4ff', font: { family: 'Space Mono', size: 9 } },
+          ticks: { color: '#00d4ff', font: { family: 'Space Mono', size: 9 } },
+          grid: { color: 'rgba(255,255,255,0.06)' },
+        },
+        
+      },
+      animation: { duration: 400 },
+    },
+  });
+
+  // Diff chart
+  if (charts.diff) charts.diff.destroy();
+  const diffColors = diff.map(v => v >= 0 ? 'rgba(74,222,128,0.7)' : 'rgba(248,113,113,0.7)');
+  charts.diff = new Chart(document.getElementById('diffChart'), {
+    type: 'bar',
+    data: {
+      labels,
+      datasets: [{
+        label: 'TX − TE Z差值',
+        data: diff,
+        backgroundColor: diffColors,
+        borderColor: diffColors,
+        borderWidth: 0,
+        borderRadius: 2,
+      }]
+    },
+    options: baseChartOpts('Δ Z'),
+    plugins: [zeroLinePlugin('zeroDiff')],
+  });
+}
+
+// ---- Controls ----
+function setWindow(n) {
+  windowSize = n;
+  render(allData);
+}
+
+function setCount(n) {
+  displayCount = n;
+  render(allData);
+}
+
+
+// ===== TAB SWITCHING =====
+function switchTab(id) {
+  document.querySelectorAll('.tab-panel').forEach(p => p.classList.remove('active'));
+  document.querySelectorAll('.tab-btn').forEach(b => b.classList.remove('active'));
+  document.getElementById(id).classList.add('active');
+  event.target.classList.add('active');
+}
+
+// ===== BACKTEST ENGINE =====
+// Strategy A — Spread Threshold (mean reversion):
+//   diff = TX_z - TE_z  (Z-score diff, rolling window)
+//   diff > +entry  → LONG TE, SHORT TX  (expect diff to fall)
+//   diff < -entry  → SHORT TE, LONG TX  (expect diff to rise)
+//   Exit: diff reverts through exitThresh
+//
+// Strategy B — Monthly Performance (Perf_TSMC vs Perf_TX):
+//   Uses RAW prices: data col[0]=date, col[1]=TX, col[2]=TE, col[3]=TSMC
+//   Perf_TSMC(t,t-N) = (tsmc_t / tsmc_{t-N} - 1) * 100
+//   Perf_TX(t,t-N)   = (tx_t   / tx_{t-N}   - 1) * 100
+//   sig = Perf_TSMC > Perf_TX  → LONG TE (elec) lots, SHORT 小台 (tx) lots
+//   Exit: sig flips to false (Perf_TSMC <= Perf_TX)
+//   P&L unit: 萬元  (E_MULT=4000, TX_SMALL_MULT=50, /10000)
+//
+// Strategy C — Combo AND (spread thresh AND TE_z > TX_z):
+//   LONG TE / SHORT TX: diff < -entry AND TE_z > TX_z
+//   LONG TX / SHORT TE: diff > +entry AND TX_z > TE_z
+//   Exit: either condition reverses
+
+const TX_MULT      = 200;    // 大台 1點=200元 (spread/combo strategies)
+const TE_MULT      = 4000;   // 電子期 1點=4000元
+const TX_SMALL_MULT = 50;    // 小台 1點=50元 (perf strategy)
+
+let btWindowSize = 10;
+let btStrategy   = 'spread';
+
+function setStrategy(s) {
+  btStrategy = s;
+  ['spread','perf','combo'].forEach(k => {
+    const btn  = document.getElementById('strat-btn-' + k);
+    const desc = document.getElementById('strat-desc-' + k);
+    if (btn)  btn.classList.toggle('on', k === s);
+    if (desc) desc.style.display = k === s ? '' : 'none';
+  });
+  // Show/hide Z-window vs perf params
+  const zwEl = document.getElementById('field-window-zscore');
+  const ppEl = document.getElementById('field-perf-params');
+  if (zwEl) zwEl.style.display = s === 'perf' ? 'none' : '';
+  if (ppEl) ppEl.style.display = s === 'perf' ? '' : 'none';
+  // Show/hide entry threshold
+  const ethEl = document.getElementById('field-entry-thresh');
+  const ezEl  = document.getElementById('field-entry-zthresh');
+  if (ethEl) ethEl.style.display = (s === 'spread' || s === 'combo') ? '' : 'none';
+  if (ezEl)  ezEl.style.display  = 'none'; // removed zscore strategy
+  // Direction labels
+  const shortOpt = document.getElementById('dir-short-opt');
+  const longOpt  = document.getElementById('dir-long-opt');
+  if (shortOpt && longOpt) {
+    if (s === 'perf') {
+      shortOpt.textContent = '只做多TE空小台';
+      longOpt.textContent  = '不適用';
+    } else if (s === 'spread') {
+      shortOpt.textContent = '只做空差值（多TE空TX）';
+      longOpt.textContent  = '只做多差值（多TX空TE）';
+    } else {
+      shortOpt.textContent = '只做多TE空TX（雙條件）';
+      longOpt.textContent  = '只做多TX空TE（雙條件）';
+    }
+  }
+}
+
+function setBtWindow(n) {
+  btWindowSize = n;
+  [10, 20, 30, 60].forEach(w => {
+    const el = document.getElementById('bt-win-' + w);
+    if (el) el.classList.toggle('on', w === n);
+  });
+}
+
+function fmtMoney(v) {
+  v = parseFloat(v);
+  if (v === 0) return '0';
+  if (Math.abs(v) >= 10000) return (v / 10000).toFixed(1) + '萬';
+  return v.toLocaleString();
+}
+
+// ── helper: format NTD or 萬元 depending on strategy ──
+function fmtPnl(v, isWan) {
+  const abs = Math.abs(v), sign = v >= 0 ? '+' : '−';
+  if (isWan) {
+    // unit is 萬元
+    return (v>=0?'+':'') + v.toFixed(2) + '萬';
+  }
+  // unit is NTD
+  return abs >= 10000
+    ? sign + (abs/10000).toFixed(1) + '萬'
+    : (v>=0?'+':'') + Math.round(v).toLocaleString();
+}
+
+function runBacktest() {
+  if (!allData || allData.length < 20) {
+    document.getElementById('bt-results').innerHTML =
+      '<div class="no-results">⚠ 請先在「Z-Score 圖表」頁面載入資料</div>';
+    return;
+  }
+
+  if (btStrategy === 'perf') {
+    runPerfBacktest();
+  } else {
+    runSpreadBacktest();
+  }
+}
+
+// ════════════════════════════════════════════════════════
+//  Strategy B: Monthly Performance
+//  data: allData[i] = { date, tx, te }
+//  We also need TSMC price → allData[i].tsmc (col[3] if present)
+// ════════════════════════════════════════════════════════
+function runPerfBacktest() {
+  const lookback = parseInt(document.getElementById('sl-lookback').value) || 21;
+  const eLots    = parseInt(document.getElementById('sl-elots').value)    || 1;
+  const txLots   = parseInt(document.getElementById('sl-txlots').value)   || 1;
+  const commission = parseFloat(document.getElementById('sl-comm').value) || 0;
+
+  // Check if TSMC data is available
+  const hasTsmc = allData.some(r => r.tsmc != null && !isNaN(r.tsmc));
+  if (!hasTsmc) {
+    document.getElementById('bt-results').innerHTML =
+      '<div class="no-results">⚠ 月績效策略需要台積電(TSMC)價格資料<br>' +
+      '<span style="font-size:11px;color:var(--text-dim)">請確認資料來源包含第4欄（TSMC收盤價）</span></div>';
+    return;
+  }
+
+  const n = allData.length;
+  const trades = [];
+  let inTrade = false, entryIdx = null, cumPnl = 0;
+  const equity = new Array(n).fill(0);
+
+  for (let i = 0; i < n; i++) {
+    const row  = allData[i];
+    const txv  = row.tx,  elec = row.te, tsmc = row.tsmc;
+
+    if (i < lookback) { equity[i] = cumPnl; continue; }
+
+    const perfTsmc = (tsmc / allData[i - lookback].tsmc - 1) * 100;
+    const perfTx   = (txv  / allData[i - lookback].tx   - 1) * 100;
+    const sig      = perfTsmc > perfTx;
+
+    // Exit first (when signal flips)
+    if (inTrade && !sig) {
+      const days = i - entryIdx + 1;
+      const ep   = (elec - allData[entryIdx].te) * TE_MULT / 10000 * eLots;
+      const xp   = -(txv - allData[entryIdx].tx)  * TX_SMALL_MULT / 10000 * txLots;
+      const commCost = commission * (eLots + txLots) * 2 / 10000; // convert to 萬
+      const net  = ep + xp - commCost;
+      cumPnl += net;
+      trades.push({
+        id: trades.length + 1,
+        entryDate: String(allData[entryIdx].date), exitDate: String(row.date),
+        txEntry: allData[entryIdx].tx,  txExit: txv,
+        teEntry: allData[entryIdx].te,  teExit: elec,
+        perfDiff: +(perfTsmc - perfTx).toFixed(3),
+        ep: +ep.toFixed(3), xp: +xp.toFixed(3),
+        pnl: net, cum: cumPnl,
+        holdDays: days, reason: 'SIG',
+        isWan: true,
+      });
+      inTrade = false;
+    }
+
+    // Entry
+    if (!inTrade && sig) { inTrade = true; entryIdx = i; }
+
+    equity[i] = cumPnl;
+  }
+
+  // Force-close last open position
+  if (inTrade) {
+    const i    = n - 1;
+    const row  = allData[i];
+    const days = i - entryIdx + 1;
+    const ep   = (row.te - allData[entryIdx].te) * TE_MULT / 10000 * eLots;
+    const xp   = -(row.tx - allData[entryIdx].tx) * TX_SMALL_MULT / 10000 * txLots;
+    const net  = ep + xp;
+    trades.push({
+      id: trades.length + 1,
+      entryDate: String(allData[entryIdx].date), exitDate: String(row.date),
+      txEntry: allData[entryIdx].tx,  txExit: row.tx,
+      teEntry: allData[entryIdx].te,  teExit: row.te,
+      perfDiff: 0, ep: +ep.toFixed(3), xp: +xp.toFixed(3),
+      pnl: net, cum: cumPnl + net,
+      holdDays: days, reason: 'END', open: true,
+      isWan: true,
+    });
+    equity[i] = cumPnl;
+  }
+
+  renderBacktestResults(trades, equity, true);
+}
+
+// ════════════════════════════════════════════════════════
+//  Strategy A & C: Spread / Combo
+// ════════════════════════════════════════════════════════
+function runSpreadBacktest() {
+  const entryThresh = parseFloat(document.getElementById('sl-entry').value);
+  const exitThresh  = parseFloat(document.getElementById('sl-exit').value);
+  const stopLoss    = parseFloat(document.getElementById('sl-stoploss').value);
+  const takeProfit  = parseFloat(document.getElementById('sl-takeprofit').value);
+  const maxHold     = parseInt(document.getElementById('sl-hold').value);
+  const commission  = parseFloat(document.getElementById('sl-comm').value);
+  const direction   = document.getElementById('sel-dir').value;
+
+  const txPrices = allData.map(r => r.tx);
+  const tePrices = allData.map(r => r.te);
+  const txZ  = calcZScore(txPrices, btWindowSize);
+  const teZ  = calcZScore(tePrices, btWindowSize);
+  const diff = txZ.map((z, i) => z - teZ[i]);  // TX_z − TE_z
+  const zGap = teZ.map((z, i) => z - txZ[i]);  // TE_z − TX_z
+
+  const trades = [];
+  let pos = null;
+  const equity = new Array(allData.length).fill(0);
+  let cumPnl = 0;
+
+  for (let i = 1; i < allData.length; i++) {
+    const d   = diff[i], g = zGap[i];
+    const txP = txPrices[i], teP = tePrices[i];
+
+    // ── EXIT ──
+    if (pos) {
+      const txPts  = (txP - pos.txEntry) * pos.txDir;
+      const tePts  = (teP - pos.teEntry) * pos.teDir;
+      const rawNTD = txPts * TX_MULT + tePts * TE_MULT;
+      let closeReason = null;
+
+      if (stopLoss   > 0 && rawNTD <= -stopLoss)   closeReason = 'SL';
+      else if (takeProfit > 0 && rawNTD >= takeProfit) closeReason = 'TP';
+      else if (maxHold    > 0 && (i - pos.entryIdx) >= maxHold) closeReason = 'TIME';
+      else {
+        const isShort = pos.signalDir === 'short_spread';
+        if (btStrategy === 'spread') {
+          if (isShort  && d <= exitThresh)  closeReason = 'SIG';
+          if (!isShort && d >= -exitThresh) closeReason = 'SIG';
+        } else { // combo: exit if spread reverts OR perf signal flips
+          const cLb = parseInt(document.getElementById('sl-lookback')?.value) || 21;
+          let livePerfTE = pos.entryPerfTE, livePerfTX = pos.entryPerfTX;
+          if (i >= cLb && allData[i].tsmc && allData[i-cLb]?.tsmc) {
+            const pt = allData[i].tsmc / allData[i-cLb].tsmc;
+            const px = txPrices[i]    / txPrices[i-cLb];
+            livePerfTE = pt > px;
+            livePerfTX = px > pt;
+          }
+          // Exit: spread reverts through threshold OR perf condition no longer holds
+          if (isShort  && (d <= exitThresh || !livePerfTE)) closeReason = 'SIG';
+          if (!isShort && (d >= -exitThresh || !livePerfTX)) closeReason = 'SIG';
+        }
+      }
+
+      if (closeReason) {
+        const txPtsF = (txP - pos.txEntry) * pos.txDir;
+        const tePtsF = (teP - pos.teEntry) * pos.teDir;
+        const txNTD  = txPtsF * TX_MULT;
+        const teNTD  = tePtsF * TE_MULT;
+        const pnl    = txNTD + teNTD - commission * 4;
+        cumPnl += pnl;
+        trades.push({
+          id: trades.length + 1, strategy: btStrategy, signalDir: pos.signalDir,
+          entryDate: String(allData[pos.entryIdx].date), exitDate: String(allData[i].date),
+          txEntry: pos.txEntry, txExit: txP, txDir: pos.txDir,
+          teEntry: pos.teEntry, teExit: teP, teDir: pos.teDir,
+          txPts: txPtsF, tePts: tePtsF, txNTD, teNTD, pnl,
+          entryDiff: pos.entryDiff, entryGap: pos.entryGap,
+          holdDays: i - pos.entryIdx, reason: closeReason, isWan: false,
+        });
+        pos = null;
+      }
+    }
+
+    // ── ENTRY ──
+    if (!pos) {
+      let signalDir = null;
+      if (btStrategy === 'spread') {
+        if (d >  entryThresh && (direction==='both'||direction==='short')) signalDir = 'short_spread';
+        else if (d < -entryThresh && (direction==='both'||direction==='long'))  signalDir = 'long_spread';
+      } else { // combo: spread threshold AND monthly perf signal
+        const comboLb = parseInt(document.getElementById('sl-lookback')?.value) || 21;
+        let perfLongTE = false, perfLongTX = false;
+        if (i >= comboLb && allData[i].tsmc && allData[i-comboLb] && allData[i-comboLb].tsmc) {
+          const perfTsmc = allData[i].tsmc / allData[i-comboLb].tsmc;
+          const perfTx   = txPrices[i]    / txPrices[i-comboLb];
+          perfLongTE = perfTsmc > perfTx;
+          perfLongTX = perfTx   > perfTsmc;
+        }
+        const longTE = d < -entryThresh && perfLongTE;
+        const longTX = d >  entryThresh && perfLongTX;
+        if (longTE && (direction==='both'||direction==='short')) signalDir = 'short_spread';
+        else if (longTX && (direction==='both'||direction==='long'))  signalDir = 'long_spread';
+      }
+      if (signalDir) {
+        const teDir = signalDir === 'short_spread' ?  1 : -1;
+        const txDir = signalDir === 'short_spread' ? -1 :  1;
+        // For combo: also track current perf signal direction for exit
+        const comboLb2 = btStrategy === 'combo'
+          ? (parseInt(document.getElementById('sl-lookback')?.value) || 21) : 0;
+        let entryPerfTE = false, entryPerfTX = false;
+        if (btStrategy === 'combo' && comboLb2 > 0 && i >= comboLb2 && allData[i].tsmc && allData[i-comboLb2]?.tsmc) {
+          const pt = allData[i].tsmc / allData[i-comboLb2].tsmc;
+          const px = txPrices[i]    / txPrices[i-comboLb2];
+          entryPerfTE = pt > px;
+          entryPerfTX = px > pt;
+        }
+        pos = { signalDir, entryIdx: i, txEntry: txP, teEntry: teP, txDir, teDir,
+                entryDiff: d, entryGap: g, entryPerfTE, entryPerfTX };
+      }
+    }
+
+    equity[i] = cumPnl;
+  }
+
+  // Force-close
+  if (pos) {
+    const i = allData.length - 1;
+    const txP = txPrices[i], teP = tePrices[i];
+    const txPts = (txP - pos.txEntry) * pos.txDir;
+    const tePts = (teP - pos.teEntry) * pos.teDir;
+    const txNTD = txPts * TX_MULT, teNTD = tePts * TE_MULT;
+    const pnl   = txNTD + teNTD - commission * 4;
+    cumPnl += pnl;
+    trades.push({
+      id: trades.length + 1, strategy: btStrategy, signalDir: pos.signalDir,
+      entryDate: String(allData[pos.entryIdx].date), exitDate: String(allData[i].date),
+      txEntry: pos.txEntry, txExit: txP, txDir: pos.txDir,
+      teEntry: pos.teEntry, teExit: teP, teDir: pos.teDir,
+      txPts, tePts, txNTD, teNTD, pnl,
+      entryDiff: pos.entryDiff, entryGap: pos.entryGap,
+      holdDays: i - pos.entryIdx, reason: 'END', isWan: false,
+    });
+    equity[i] = cumPnl;
+  }
+
+  renderBacktestResults(trades, equity, false);
+}
+
+// ── Render (handles both 萬元 and NTD units) ─────────────
+function renderBacktestResults(trades, equity, isWan) {
+  const el = document.getElementById('bt-results');
+
+  if (trades.length === 0) {
+    el.innerHTML = '<div class="no-results">此參數組合未觸發任何交易<br><span style="font-size:11px;color:var(--text-dim)">建議調低進場閾值或擴大資料範圍</span></div>';
+    return;
+  }
+
+  const closed   = trades.filter(t => !t.open);
+  const wins     = closed.filter(t => t.pnl > 0);
+  const losses   = closed.filter(t => t.pnl <= 0);
+  const totalPnl = trades.reduce((s, t) => s + t.pnl, 0);
+  const realPnl  = closed.reduce((s, t) => s + t.pnl, 0);
+  const openTrade = trades.find(t => t.open);
+  const winRate  = closed.length ? wins.length / closed.length * 100 : 0;
+  const avgWin   = wins.length   ? wins.reduce((s,t)=>s+t.pnl,0)   / wins.length   : null;
+  const avgLoss  = losses.length ? losses.reduce((s,t)=>s+t.pnl,0) / losses.length : null;
+  const grossW   = wins.reduce((s,t)=>s+t.pnl,0);
+  const grossL   = Math.abs(losses.reduce((s,t)=>s+t.pnl,0));
+  const pfRatio  = grossL > 0 ? grossW / grossL : null;
+  const avgHold  = trades.reduce((s,t)=>s+t.holdDays,0) / trades.length;
+
+  let peak = 0, maxDD = 0;
+  const ddCurve = equity.map(v => {
+    if (v > peak) peak = v;
+    const dd = peak - v; if (dd > maxDD) maxDD = dd;
+    return -dd;
+  });
+
+  const pc = v => v > 0 ? 'pos' : v < 0 ? 'neg' : 'neu';
+  // Unified formatter: isWan → show as 萬元, else NTD
+  const F = (v, wan=isWan) => {
+    if (wan) return (v>=0?'+':'') + v.toFixed(2) + '萬';
+    const abs = Math.abs(v), s = v >= 0 ? '+' : '−';
+    return abs >= 10000 ? s + (abs/10000).toFixed(1) + '萬' : (v>=0?'+':'') + Math.round(v).toLocaleString();
+  };
+  const Fabs = (v, wan=isWan) => {
+    if (wan) return Math.abs(v).toFixed(2) + '萬';
+    const abs = Math.abs(v);
+    return abs >= 10000 ? (abs/10000).toFixed(1) + '萬' : Math.round(abs).toLocaleString();
+  };
+
+  const stratLabel = { spread:'差值突破', perf:'月績效策略', combo:'雙條件AND' }[btStrategy];
+  const stratColor = { spread:'var(--accent)', perf:'#00ff87', combo:'#ff6b35' }[btStrategy];
+  const unit = isWan ? '萬元' : '元';
+
+  const dirLabel = s => s === 'short_spread'
+    ? '<span style="color:#00d4ff">多TE</span>/<span style="color:#f87171">空TX</span>'
+    : '<span style="color:#4ade80">多TX</span>/<span style="color:#f87171">空TE</span>';
+
+  // Build trade table rows
+  const tableRows = [...trades].reverse().map(t => {
+    const isOpen = !!t.open;
+    if (isWan) {
+      // perf strategy: show ep, xp in 萬
+      return `<tr>
+        <td style="color:var(--text-dim)">${t.id}</td>
+        <td><span style="color:#00d4ff">多TE</span>/<span style="color:#f87171">空小台</span></td>
+        <td>${t.entryDate}</td>
+        <td>${isOpen ? '<span style="color:#ffd700">持倉中</span>' : t.exitDate}</td>
+        <td style="font-size:10px">${t.txEntry.toFixed(0)}→${t.txExit.toFixed(0)}</td>
+        <td class="${t.xp>=0?'td-pos':'td-neg'}">${(t.xp>=0?'+':'')+t.xp.toFixed(2)}萬</td>
+        <td style="font-size:10px">${t.teEntry.toFixed(1)}→${t.teExit.toFixed(1)}</td>
+        <td class="${t.ep>=0?'td-pos':'td-neg'}">${(t.ep>=0?'+':'')+t.ep.toFixed(2)}萬</td>
+        <td style="color:${t.perfDiff>0?'#00ff87':'#ff3366'}">${t.perfDiff!=null?(t.perfDiff>=0?'+':'')+t.perfDiff.toFixed(2)+'%':'—'}</td>
+        <td>${t.holdDays}d</td>
+        <td class="${t.pnl>=0?'td-pos':'td-neg'}" style="font-weight:700">${(t.pnl>=0?'+':'')+t.pnl.toFixed(2)}萬</td>
+        <td><span style="font-size:10px;padding:2px 5px;border-radius:3px;background:rgba(255,255,255,0.05);color:var(--text-dim)">${isOpen?'OPEN':t.reason}</span></td>
+      </tr>`;
+    } else {
+      return `<tr>
+        <td style="color:var(--text-dim)">${t.id}</td>
+        <td style="white-space:nowrap">${dirLabel(t.signalDir)}</td>
+        <td>${t.entryDate}</td>
+        <td>${t.exitDate}</td>
+        <td style="font-size:10px">${t.txEntry.toFixed(0)}→${t.txExit.toFixed(0)}</td>
+        <td class="${t.txNTD>=0?'td-pos':'td-neg'}">${F(t.txNTD,false)}</td>
+        <td style="font-size:10px">${t.teEntry.toFixed(1)}→${t.teExit.toFixed(1)}</td>
+        <td class="${t.teNTD>=0?'td-pos':'td-neg'}">${F(t.teNTD,false)}</td>
+        <td style="color:${t.entryDiff>0?'#4ade80':'#f87171'}">${t.entryDiff.toFixed(2)}</td>
+        <td style="color:${t.entryGap>0?'#00d4ff':'#ff6b35'}">${t.entryGap.toFixed(2)}</td>
+        <td>${t.holdDays}d</td>
+        <td class="${t.pnl>=0?'td-pos':'td-neg'}" style="font-weight:700">${F(t.pnl,false)}</td>
+        <td><span style="font-size:10px;padding:2px 5px;border-radius:3px;background:rgba(255,255,255,0.05);color:var(--text-dim)">${t.reason}</span></td>
+      </tr>`;
+    }
+  }).join('');
+
+  // Different headers for perf vs spread
+  const tableHeader = isWan
+    ? `<tr><th>#</th><th>方向</th><th>進場日</th><th>出場日</th><th>TX進→出</th><th>小台損益</th><th>TE進→出</th><th>電子損益</th><th>績效差</th><th>持倉</th><th>淨損益(萬)</th><th>狀態</th></tr>`
+    : `<tr><th>#</th><th>方向</th><th>進場日</th><th>出場日</th><th>TX進→出</th><th>TX損益</th><th>TE進→出</th><th>TE損益</th><th>差值Z</th><th>TE-TX Z</th><th>持倉</th><th>合計(${unit})</th><th>原因</th></tr>`;
+
+  el.innerHTML = `
+    <div class="bt-kpi-row">
+      <div class="kpi-card" style="border-top:2px solid ${stratColor}">
+        <div class="kpi-label">已實現損益</div>
+        <div class="kpi-val ${pc(realPnl)}" style="font-size:15px">${F(realPnl)}<span style="font-size:10px;font-weight:400"> ${unit}</span></div>
+        <div class="kpi-sub">${closed.length} 筆已結　<span style="color:${stratColor}">${stratLabel}</span></div>
+      </div>
+      ${openTrade ? `<div class="kpi-card" style="border-top:2px solid #ffd700">
+        <div class="kpi-label">未實現損益</div>
+        <div class="kpi-val ${pc(openTrade.pnl)}" style="font-size:15px">${F(openTrade.pnl)}<span style="font-size:10px;font-weight:400"> ${unit}</span></div>
+        <div class="kpi-sub">持倉中 ${openTrade.holdDays}d</div>
+      </div>` : `<div class="kpi-card">
+        <div class="kpi-label">未實現損益</div>
+        <div class="kpi-val neu">—</div>
+        <div class="kpi-sub">無持倉</div>
+      </div>`}
+      <div class="kpi-card">
+        <div class="kpi-label">勝率</div>
+        <div class="kpi-val ${winRate>=50?'pos':'neg'}">${winRate.toFixed(1)}<span style="font-size:11px;font-weight:400">%</span></div>
+        <div class="kpi-sub">勝 ${wins.length} / 敗 ${losses.length}</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">獲利因子</div>
+        <div class="kpi-val ${pfRatio&&pfRatio>=1?'pos':'neg'}">${pfRatio?pfRatio.toFixed(2):'∞'}</div>
+        <div class="kpi-sub">毛利 / 毛損</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">平均獲利</div>
+        <div class="kpi-val pos" style="font-size:15px">${avgWin!==null?F(avgWin):'—'}</div>
+        <div class="kpi-sub">${unit} / 筆</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">平均虧損</div>
+        <div class="kpi-val neg" style="font-size:15px">${avgLoss!==null?F(avgLoss):'—'}</div>
+        <div class="kpi-sub">${unit} / 筆</div>
+      </div>
+      <div class="kpi-card">
+        <div class="kpi-label">最大回撤</div>
+        <div class="kpi-val neg" style="font-size:15px">−${Fabs(maxDD)}<span style="font-size:10px;font-weight:400"> ${unit}</span></div>
+        <div class="kpi-sub">均持 ${avgHold.toFixed(1)} 天</div>
+      </div>
+    </div>
+
+    <div class="bt-chart-wrap">
+      <div class="bt-chart-title" style="display:flex;justify-content:space-between">
+        <span>累計損益曲線（${unit}）— <span style="color:${stratColor}">${stratLabel}</span></span>
+        <span style="color:var(--text-dim);font-size:10px">${allData[0]?.date} → ${allData[allData.length-1]?.date}${btStrategy!=='perf'?'　視窗 '+btWindowSize:''}</span>
+      </div>
+      <div style="height:230px;position:relative"><canvas id="equityChart"></canvas></div>
+    </div>
+
+    <div class="bt-chart-wrap">
+      <div class="bt-chart-title">每筆損益分佈（${unit}）</div>
+      <div style="height:130px;position:relative"><canvas id="pnlDistChart"></canvas></div>
+    </div>
+
+    <div class="trade-table-wrap">
+      <div class="trade-table-header">
+        <span>交易明細 — <span style="color:${stratColor}">${stratLabel}</span></span>
+        <span class="trade-count">${trades.length} 筆　已實現 <span class="${pc(realPnl)}">${F(realPnl)} ${unit}</span></span>
+      </div>
+      <div class="trade-scroll">
+        <table>
+          <thead>${tableHeader}</thead>
+          <tbody>${tableRows}</tbody>
+        </table>
+      </div>
+    </div>
+  `;
+
+  // ── Equity + Drawdown chart ──
+  if (charts.equity) charts.equity.destroy();
+  const labels = allData.map(r => String(r.date));
+  const cMap = { spread:'#7c6cf8', perf:'#00ff87', combo:'#ff6b35' };
+  const curveColor = cMap[btStrategy] || '#7c6cf8';
+  const gradMap = { spread:'rgba(124,108,248,0.3)', perf:'rgba(0,255,135,0.2)', combo:'rgba(255,107,53,0.25)' };
+
+  charts.equity = new Chart(document.getElementById('equityChart'), {
+    type: 'line',
+    data: {
+      labels,
+      datasets: [
+        {
+          label: '累計損益',
+          data: equity,
+          borderColor: realPnl >= 0 ? curveColor : '#f87171',
+          backgroundColor: ctx => {
+            const g = ctx.chart.ctx.createLinearGradient(0, 0, 0, 200);
+            g.addColorStop(0, realPnl>=0 ? gradMap[btStrategy] : 'rgba(248,113,113,0.3)');
+            g.addColorStop(1, 'rgba(0,0,0,0)');
+            return g;
+          },
+          borderWidth: 2, pointRadius: 0, pointHoverRadius: 4,
+          tension: 0.3, fill: true, yAxisID: 'y', order: 1,
+        },
+        {
+          label: '回撤',
+          data: ddCurve,
+          borderColor: 'rgba(248,113,113,0.5)',
+          backgroundColor: 'rgba(248,113,113,0.1)',
+          borderWidth: 1, pointRadius: 0,
+          tension: 0.3, fill: true, yAxisID: 'y', order: 2,
+        },
+      ]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      interaction: { mode: 'index', intersect: false },
+      plugins: {
+        legend: { display: true, labels: { color: '#5a6285', font: { family: 'Space Mono', size: 10 }, boxWidth: 10, padding: 12 } },
+        tooltip: {
+          backgroundColor: 'rgba(10,12,20,0.95)', borderColor: '#1e2340', borderWidth: 1,
+          titleColor: '#c8cfe8', bodyColor: '#7c8ab0', padding: 10,
+          titleFont: { family: 'Space Mono', size: 11 }, bodyFont: { family: 'Space Mono', size: 11 },
+          callbacks: {
+            label: ctx => {
+              const v = ctx.raw;
+              const str = isWan ? (v>=0?'+':'')+v.toFixed(2)+'萬' :
+                (Math.abs(v)>=10000 ? (v>=0?'+':'−')+(Math.abs(v)/10000).toFixed(1)+'萬' : (v>=0?'+':'')+Math.round(v).toLocaleString());
+              return ` ${ctx.dataset.label}: ${str} ${unit}`;
+            }
+          }
+        }
+      },
+      scales: {
+        x: { ticks: { color: '#5a6285', font: { family: 'Space Mono', size: 9 }, maxTicksLimit: 10, maxRotation: 0 }, grid: { color: 'rgba(255,255,255,0.04)' } },
+        y: {
+          ticks: { color: '#5a6285', font: { family: 'Space Mono', size: 9 },
+            callback: v => isWan ? v.toFixed(1)+'萬' : (Math.abs(v)>=10000?(v/10000).toFixed(0)+'萬':v.toLocaleString())
+          },
+          grid: { color: 'rgba(255,255,255,0.06)' }
+        }
+      },
+      animation: { duration: 500 }
+    },
+    plugins: [zeroLinePlugin('eqZero')]
+  });
+
+  // ── PnL distribution ──
+  if (charts.pnlDist) charts.pnlDist.destroy();
+  const pnlVals = trades.map(t => t.pnl);
+  const range = Math.max(...pnlVals) - Math.min(...pnlVals);
+  const rawBin = range / 12;
+  const mag = Math.pow(10, Math.floor(Math.log10(Math.max(rawBin, 0.001))));
+  const binSize = Math.ceil(rawBin / mag) * mag || (isWan ? 0.5 : 10000);
+  const minB = Math.floor(Math.min(...pnlVals) / binSize) * binSize;
+  const maxB = Math.ceil(Math.max(...pnlVals)  / binSize) * binSize;
+  const binLabels = [], bins = [];
+  for (let b = minB; b <= maxB; b += binSize) {
+    binLabels.push(isWan ? (b>=0?'+':'')+b.toFixed(1)+'萬' : (Math.abs(b)>=10000?(b>=0?'+':'')+(b/10000).toFixed(0)+'萬':(b>=0?'+':'')+b.toLocaleString()));
+    bins.push(pnlVals.filter(v => v >= b && v < b + binSize).length);
+  }
+  charts.pnlDist = new Chart(document.getElementById('pnlDistChart'), {
+    type: 'bar',
+    data: {
+      labels: binLabels,
+      datasets: [{
+        data: bins,
+        backgroundColor: binLabels.map(l => l.startsWith('-') ? 'rgba(248,113,113,0.65)' : 'rgba(74,222,128,0.65)'),
+        borderRadius: 3, borderWidth: 0,
+      }]
+    },
+    options: {
+      responsive: true, maintainAspectRatio: false,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { title: l => l[0].label, label: c => '  ' + c.raw + ' 筆' },
+          backgroundColor: 'rgba(10,12,20,0.95)', borderColor: '#1e2340', borderWidth: 1,
+          bodyFont: { family: 'Space Mono', size: 11 } }
+      },
+      scales: {
+        x: { ticks: { color: '#5a6285', font: { family: 'Space Mono', size: 9 } }, grid: { display: false } },
+        y: { ticks: { color: '#5a6285', font: { family: 'Space Mono', size: 9 }, stepSize: 1 }, grid: { color: 'rgba(255,255,255,0.04)' } }
+      },
+      animation: { duration: 400 }
+    }
+  });
+}
+
+
+// ---- Main ----
+async function loadAndRender() {
+  document.getElementById('app').innerHTML = `
+    <div class="status"><div class="spinner"></div>載入資料中...</div>
+  `;
+
+  try {
+    const raw = await fetchData();
+    allData = parseData(raw);
+    render(allData);
+  } catch (e) {
+    document.getElementById('app').innerHTML = `
+      <div class="status">
+        <div class="error-msg">⚠ ${e.message}</div>
+        <br>
+        <p style="font-size:12px;color:#5a6285;max-width:480px;margin:0 auto;line-height:1.6">
+          請確認 Google Apps Script 已設定為<br>
+          <strong style="color:#c8cfe8">「所有人（含匿名）可存取」</strong><br>
+          且回傳 JSON 格式資料，並加上 CORS header。<br><br>
+          <span style="color:#7c6cf8">必要欄位：日期、台指期價格（TX）、電子期價格（TE）</span>
+        </p>
+        <br>
+        <button class="btn" onclick="loadAndRender()">重試</button>
+      </div>
+    `;
+  }
+}
+
+loadAndRender();
+</script>
+</body>
+</html>
