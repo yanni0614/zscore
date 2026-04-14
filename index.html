@@ -634,10 +634,10 @@
 
       <!-- Spread strategy: entry threshold -->
       <div class="bt-field" id="field-entry-thresh">
-        <label>進場閾值　|差值 Z| ≥ <span class="range-val" id="val-entry">1.5</span>σ</label>
+        <label>進場閾值　|差值 Z| ≥ <span class="range-val" id="val-entry">-0.1</span>σ</label>
         <div class="range-row">
           <span style="font-size:10px;color:var(--text-dim)">−3.0</span>
-          <input type="range" id="sl-entry" min="-3.0" max="3.0" step="0.1" value="1.5"
+          <input type="range" id="sl-entry" min="-3.0" max="3.0" step="0.1" value="-0.1"
             oninput="document.getElementById('val-entry').textContent=parseFloat(this.value).toFixed(1)">
           <span style="font-size:10px;color:var(--text-dim)">+3.0</span>
         </div>
@@ -648,7 +648,7 @@
         <label>電子Z 超過台指Z 達 <span class="range-val" id="val-zthresh">0.0</span>σ 才進場</label>
         <div class="range-row">
           <span style="font-size:10px;color:var(--text-dim)">0.0</span>
-          <input type="range" id="sl-zthresh" min="0.0" max="3.0" step="0.1" value="0.0"
+          <input type="range" id="sl-zthresh" min="0.0" max="3.0" step="0.1" value="-0.1"
             oninput="document.getElementById('val-zthresh').textContent=parseFloat(this.value).toFixed(1)">
           <span style="font-size:10px;color:var(--text-dim)">3.0</span>
         </div>
@@ -668,10 +668,10 @@
       <div class="bt-section-label">📤 出場條件</div>
 
       <div class="bt-field">
-        <label>出場閾值　差值 Z 回歸至 <span class="range-val" id="val-exit">0.0</span>σ</label>
+        <label>出場閾值　差值 Z 回歸至 <span class="range-val" id="val-exit">-0.1</span>σ</label>
         <div class="range-row">
           <span style="font-size:10px;color:var(--text-dim)">−3.0</span>
-          <input type="range" id="sl-exit" min="-3.0" max="3.0" step="0.1" value="0.0"
+          <input type="range" id="sl-exit" min="-3.0" max="3.0" step="0.1" value="-0.1"
             oninput="document.getElementById('val-exit').textContent=parseFloat(this.value).toFixed(1)">
           <span style="font-size:10px;color:var(--text-dim)">+3.0</span>
         </div>
@@ -702,7 +702,7 @@
         <label>最大持倉 <span class="range-val" id="val-hold">30</span> 天（0=無限制）</label>
         <div class="range-row">
           <span style="font-size:10px;color:var(--text-dim)">0</span>
-          <input type="range" id="sl-hold" min="0" max="120" step="1" value="30"
+          <input type="range" id="sl-hold" min="0" max="120" step="1" value="00"
             oninput="document.getElementById('val-hold').textContent=this.value">
           <span style="font-size:10px;color:var(--text-dim)">120</span>
         </div>
@@ -715,7 +715,7 @@
         <label>手續費 <span class="range-val" id="val-comm">100</span> 元/口（來回×2口×2腳）</label>
         <div class="range-row">
           <span style="font-size:10px;color:var(--text-dim)">0</span>
-          <input type="range" id="sl-comm" min="0" max="1000" step="50" value="100"
+          <input type="range" id="sl-comm" min="0" max="1000" step="50" value="0"
             oninput="document.getElementById('val-comm').textContent=this.value">
           <span style="font-size:10px;color:var(--text-dim)">1000</span>
         </div>
@@ -1004,7 +1004,8 @@ function render(rows) {
       <div class="chart-title">
         <div class="legend">
           <div class="legend-item"><div class="dot" style="background:var(--tx-color)"></div>台指期 (TX)</div>
-          </div>
+          <div class="legend-item"><div class="dot" style="background:var(--te-color)"></div>電子期 (TE)</div>
+        </div>
         原始價格走勢
       </div>
       <div style="height:200px;position:relative">
@@ -1045,7 +1046,17 @@ function render(rows) {
           tension: 0.3,
           fill: false,
         },
-        
+        {
+          label: '電子期 Z',
+          data: teZ,
+          borderColor: '#ff6b35',
+          backgroundColor: 'rgba(255,107,53,0.06)',
+          borderWidth: 1.5,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          tension: 0.3,
+          fill: false,
+        }
       ]
     },
     options: baseChartOpts('Z-Score'),
@@ -1071,7 +1082,18 @@ function render(rows) {
           fill: false,
           yAxisID: 'yTx',
         },
-        
+        {
+          label: '電子期 (TE)',
+          data: subset.map(r => r.te),
+          borderColor: '#ff6b35',
+          backgroundColor: 'rgba(255,107,53,0.04)',
+          borderWidth: 1.5,
+          pointRadius: 0,
+          pointHoverRadius: 4,
+          tension: 0.3,
+          fill: false,
+          yAxisID: 'yTe',
+        }
       ]
     },
     options: {
@@ -1109,7 +1131,12 @@ function render(rows) {
           ticks: { color: '#00d4ff', font: { family: 'Space Mono', size: 9 } },
           grid: { color: 'rgba(255,255,255,0.06)' },
         },
-        
+        yTe: {
+          position: 'right',
+          title: { display: true, text: 'TE', color: '#ff6b35', font: { family: 'Space Mono', size: 9 } },
+          ticks: { color: '#ff6b35', font: { family: 'Space Mono', size: 9 } },
+          grid: { drawOnChartArea: false },
+        }
       },
       animation: { duration: 400 },
     },
@@ -1482,7 +1509,7 @@ function runSpreadBacktest() {
       teEntry: pos.teEntry, teExit: teP, teDir: pos.teDir,
       txPts, tePts, txNTD, teNTD, pnl,
       entryDiff: pos.entryDiff, entryGap: pos.entryGap,
-      holdDays: i - pos.entryIdx, reason: 'END', isWan: false,
+      holdDays: i - pos.entryIdx, reason: 'END', isWan: false, open: true,
     });
     equity[i] = cumPnl;
   }
@@ -1561,20 +1588,29 @@ function renderBacktestResults(trades, equity, isWan) {
         <td><span style="font-size:10px;padding:2px 5px;border-radius:3px;background:rgba(255,255,255,0.05);color:var(--text-dim)">${isOpen?'OPEN':t.reason}</span></td>
       </tr>`;
     } else {
-      return `<tr>
+      const isOpenS = !!t.open;
+      const exitCell = isOpenS ? '<span style="color:#ffd700;font-size:10px">▶ 持倉中</span>' : t.exitDate;
+      const txExitCell = isOpenS ? '<span style="color:#ffd700">'+t.txExit.toFixed(0)+'*</span>' : t.txExit.toFixed(0);
+      const teExitCell = isOpenS ? '<span style="color:#ffd700">'+t.teExit.toFixed(1)+'*</span>' : t.teExit.toFixed(1);
+      const openMark = isOpenS ? '*' : '';
+      const rowStyle = isOpenS ? ' style="background:rgba(255,215,0,0.04);border-left:2px solid rgba(255,215,0,0.5)"' : '';
+      const reasonCell = isOpenS
+        ? '<span style="font-size:10px;padding:2px 5px;border-radius:3px;background:rgba(255,215,0,0.12);color:#ffd700">未平倉</span>'
+        : '<span style="font-size:10px;padding:2px 5px;border-radius:3px;background:rgba(255,255,255,0.05);color:var(--text-dim)">'+t.reason+'</span>';
+      return `<tr${rowStyle}>
         <td style="color:var(--text-dim)">${t.id}</td>
         <td style="white-space:nowrap">${dirLabel(t.signalDir)}</td>
         <td>${t.entryDate}</td>
-        <td>${t.exitDate}</td>
-        <td style="font-size:10px">${t.txEntry.toFixed(0)}→${t.txExit.toFixed(0)}</td>
-        <td class="${t.txNTD>=0?'td-pos':'td-neg'}">${F(t.txNTD,false)}</td>
-        <td style="font-size:10px">${t.teEntry.toFixed(1)}→${t.teExit.toFixed(1)}</td>
-        <td class="${t.teNTD>=0?'td-pos':'td-neg'}">${F(t.teNTD,false)}</td>
+        <td>${exitCell}</td>
+        <td style="font-size:10px">${t.txEntry.toFixed(0)}→${txExitCell}</td>
+        <td class="${t.txNTD>=0?'td-pos':'td-neg'}">${F(t.txNTD,false)}${openMark}</td>
+        <td style="font-size:10px">${t.teEntry.toFixed(1)}→${teExitCell}</td>
+        <td class="${t.teNTD>=0?'td-pos':'td-neg'}">${F(t.teNTD,false)}${openMark}</td>
         <td style="color:${t.entryDiff>0?'#4ade80':'#f87171'}">${t.entryDiff.toFixed(2)}</td>
         <td style="color:${t.entryGap>0?'#00d4ff':'#ff6b35'}">${t.entryGap.toFixed(2)}</td>
         <td>${t.holdDays}d</td>
-        <td class="${t.pnl>=0?'td-pos':'td-neg'}" style="font-weight:700">${F(t.pnl,false)}</td>
-        <td><span style="font-size:10px;padding:2px 5px;border-radius:3px;background:rgba(255,255,255,0.05);color:var(--text-dim)">${t.reason}</span></td>
+        <td class="${t.pnl>=0?'td-pos':'td-neg'}" style="font-weight:700">${F(t.pnl,false)}${openMark}</td>
+        <td>${reasonCell}</td>
       </tr>`;
     }
   }).join('');
